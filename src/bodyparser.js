@@ -1,4 +1,5 @@
-import { parse } from 'qs-esm'
+import { parse as bourneParse } from '@hapi/bourne'
+import { parse as qsParse } from 'qs-esm'
 
 const BASE_MIME = {
   json: [
@@ -71,6 +72,7 @@ function parseLimit (limit) {
  * @param {(error: Error, ctx: import('hoa').HoaContext) => void} [options.onError] - Custom error handler; if provided, errors won't throw
  * @param {string[]} [options.parsedMethods=['POST','PUT','PATCH']] - HTTP methods whose bodies will be parsed
  * @param {boolean} [options.useClone=true] - Whether to use Request.clone() to read the body; if false, consumes the original stream
+ * @param {'error'|'remove'|'ignore'} [options.protoAction='remove'] - How to handle `__proto__` keys in JSON bodies to prevent prototype pollution: 'remove' strips them, 'error' rejects with 400, 'ignore' keeps them (unsafe)
  * @returns {(ctx: import('hoa').HoaContext, next: () => Promise<void>) => Promise<void>} Hoa middleware function
  */
 export function bodyParser (options = {}) {
@@ -81,10 +83,12 @@ export function bodyParser (options = {}) {
     jsonLimit: '1mb',
     textLimit: '1mb',
     extendTypes: {},
-    useClone: true
+    useClone: true,
+    protoAction: 'remove'
   }
 
   const opts = { ...defaults, ...options }
+  const protoAction = ['error', 'remove', 'ignore'].includes(opts.protoAction) ? opts.protoAction : 'remove'
 
   const mimeTypes = {
     json: mergeMimes(BASE_MIME.json, opts.extendTypes?.json),
@@ -110,7 +114,7 @@ export function bodyParser (options = {}) {
     if (size > limit) return throwOrHandle(ctx, new Error('Request body too large for JSON'), 413)
     const text = await blob.text()
     try {
-      return JSON.parse(text)
+      return bourneParse(text, { protoAction })
     } catch (e) {
       throwOrHandle(ctx, e, 400)
     }
@@ -138,7 +142,7 @@ export function bodyParser (options = {}) {
     const limit = parseLimit(opts.formLimit)
     if (size > limit) return throwOrHandle(ctx, new Error('Request body too large for form'), 413)
     const text = await blob.text()
-    return parse(text)
+    return qsParse(text)
   }
 
   async function parseTextFromBlob (blob, ctx) {
@@ -174,7 +178,8 @@ export function bodyParser (options = {}) {
     if (parseAs === 'form' && reqType === 'multipart/form-data') {
       const request = opts.useClone ? ctx.request.clone() : ctx.req
       const parsed = await parseMultipartFromRequest(request, ctx)
-      if (parsed !== undefined) ctx.req.body = parsed
+      if (parsed === undefined) return // error handled by onError, don't continue
+      ctx.req.body = parsed
       return next()
     }
 
@@ -192,6 +197,8 @@ export function bodyParser (options = {}) {
     if (parseAs === 'json') parsed = await parseJsonFromBlob(blob, ctx)
     else if (parseAs === 'form') parsed = await parseFormFromBlob(blob, ctx)
     else parsed = await parseTextFromBlob(blob, ctx)
+
+    if (parsed === undefined) return // error handled by onError, don't continue
 
     ctx.req.body = parsed
 

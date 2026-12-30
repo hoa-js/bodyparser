@@ -1,3 +1,8 @@
+## v0.3.0 / 2026-12-30
+
+- feat: use `@hapi/bourne` to parse JSON bodies, protecting against prototype pollution via `__proto__` keys
+- feat: add `protoAction` option (`'remove'` default, `'error'`, `'ignore'`) to control how `__proto__` keys in JSON bodies are handled
+
 ## v0.2.0 / 2026-06-22
 
 - feat: use `qs-esm` to parse urlencoded form bodies, supporting nested objects and arrays

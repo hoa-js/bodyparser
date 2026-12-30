@@ -534,4 +534,122 @@ describe('Body parser Middleware for Hoa', () => {
       expect(await res.text()).toBe('Blob read error')
     })
   })
+
+  describe('Prototype Pollution Protection', () => {
+    afterEach(() => {
+      delete Object.prototype.polluted
+    })
+
+    it('should strip __proto__ keys from JSON body by default (remove)', async () => {
+      const app = new Hoa()
+      app.use(bodyParser())
+      app.use(async (ctx) => { ctx.res.body = ctx.req.body })
+      const res = await app.fetch(new Request('http://localhost/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"__proto__": {"polluted": true}, "name": "test"}'
+      }))
+      expect(res.status).toBe(200)
+      const body = await res.json()
+      expect(body.name).toBe('test')
+      expect(Object.hasOwn(body, '__proto__')).toBe(false)
+      expect(Object.prototype.polluted).toBeUndefined()
+      expect(({}).polluted).toBeUndefined()
+    })
+
+    it('should strip nested and unicode-escaped __proto__ keys', async () => {
+      const app = new Hoa()
+      app.use(bodyParser())
+      app.use(async (ctx) => { ctx.res.body = ctx.req.body })
+      const res = await app.fetch(new Request('http://localhost/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"user": {"\\u005F\\u005Fproto__": {"polluted": true}, "name": "alice"}}'
+      }))
+      expect(res.status).toBe(200)
+      const body = await res.json()
+      expect(body.user.name).toBe('alice')
+      expect(Object.hasOwn(body.user, '__proto__')).toBe(false)
+      expect(Object.prototype.polluted).toBeUndefined()
+      expect(({}).polluted).toBeUndefined()
+    })
+
+    it('should reject JSON body with __proto__ when protoAction is error', async () => {
+      const app = new Hoa()
+      app.use(bodyParser({ protoAction: 'error' }))
+      app.use(async (ctx) => { ctx.res.body = 'should not reach here' })
+      const res = await app.fetch(new Request('http://localhost/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"__proto__": {"polluted": true}}'
+      }))
+      expect(res.status).toBe(400)
+    })
+
+    it('should keep __proto__ keys when protoAction is ignore', async () => {
+      const app = new Hoa()
+      app.use(bodyParser({ protoAction: 'ignore' }))
+      app.use(async (ctx) => { ctx.res.body = ctx.req.body })
+      const res = await app.fetch(new Request('http://localhost/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"__proto__": {"polluted": true}, "name": "test"}'
+      }))
+      expect(res.status).toBe(200)
+      const body = await res.json()
+      expect(body.name).toBe('test')
+      expect(Object.hasOwn(body, '__proto__')).toBe(true)
+      expect(Object.prototype.polluted).toBeUndefined()
+      expect(({}).polluted).toBeUndefined()
+    })
+
+    it('should fall back to remove for invalid protoAction values', async () => {
+      const app = new Hoa()
+      app.use(bodyParser({ protoAction: 'invalid' }))
+      app.use(async (ctx) => { ctx.res.body = ctx.req.body })
+      const res = await app.fetch(new Request('http://localhost/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"__proto__": {"polluted": true}, "name": "test"}'
+      }))
+      expect(res.status).toBe(200)
+      const body = await res.json()
+      expect(body.name).toBe('test')
+      expect(Object.hasOwn(body, '__proto__')).toBe(false)
+    })
+
+    it('should not pollute prototype from form body __proto__ keys', async () => {
+      const app = new Hoa()
+      app.use(bodyParser())
+      app.use(async (ctx) => { ctx.res.body = ctx.req.body })
+      const res = await app.fetch(new Request('http://localhost/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: '__proto__[polluted]=yes&name=test'
+      }))
+      expect(res.status).toBe(200)
+      const body = await res.json()
+      expect(body.name).toBe('test')
+      expect(Object.prototype.polluted).toBeUndefined()
+      expect(({}).polluted).toBeUndefined()
+    })
+
+    it('should not pollute prototype from multipart __proto__ fields', async () => {
+      const app = new Hoa()
+      app.use(bodyParser())
+      app.use(async (ctx) => { ctx.res.body = ctx.req.body })
+      const formData = new FormData()
+      formData.append('__proto__', 'polluted')
+      formData.append('name', 'test')
+      const res = await app.fetch(new Request('http://localhost/', {
+        method: 'POST',
+        body: formData
+      }))
+      expect(res.status).toBe(200)
+      const body = await res.json()
+      expect(body.name).toBe('test')
+      expect(Object.prototype.polluted).toBeUndefined()
+      expect(({}).polluted).toBeUndefined()
+    })
+  })
 })

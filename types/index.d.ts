@@ -13,6 +13,7 @@ export type BodyparserOptions = {
   onError?: (error: Error, ctx: HoaContext) => void
   parsedMethods?: string[]
   useClone?: boolean
+  protoAction?: 'error' | 'remove' | 'ignore'
 }
 
 export function bodyParser(options?: BodyparserOptions): HoaMiddleware
